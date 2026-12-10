@@ -1,0 +1,86 @@
+# =============================================================================
+# platform-command-center — Enterprise Cost, Security & Governance Command Center (Declarative Automation Bundle)
+#
+#   Lakebase  ${var.lakebase_project}   production branch: pcc_serving (collector output) + pcc (app store, app-SP owned)
+#   UC        ${var.catalog}.${var.schema}           gold + hist_* snapshots (row-filtered: admins + app SP only)
+#             ${var.catalog}.${var.sandbox_schema}   live-remediation sandbox (ownership ledger: sandbox_resources)
+#   jobs      ${var.app_name}-setup      sandbox + schemas → full collect → analyse → load Lakebase → Genie → grants
+#             ${var.app_name}-collect    scheduled reconciliation: security + cost snapshot → analyse → load   (resources/jobs.yml)
+#             ${var.app_name}-audit      near-real-time privilege/provisioning events from system.access.audit
+#             ${var.app_name}-executor   break-glass executor for sandbox identity actions (triggered by the app only)
+#   app       ${var.app_name}            FastAPI + React monolith (resources/app.yml)
+#
+#   scripts/deploy.sh [-p profile] [--code-only]
+# =============================================================================
+bundle:
+  name: platform_command_center
+
+include:
+  - resources/*.yml
+
+sync:
+  exclude:
+    - frontend/node_modules/**
+    - "**/__pycache__/**"
+    - "**/.pytest_cache/**"
+    - docs/**
+
+variables:
+  catalog:
+    description: Unity Catalog catalog (must exist; setup creates the schemas inside it)
+  schema:
+    description: UC schema for gold + history tables
+    default: platform_cc
+  sandbox_schema:
+    description: UC schema the app may change LIVE (everything else is dry-run)
+    default: platform_cc_sandbox
+  serving_schema:
+    description: Lakebase Postgres schema the collector loads
+    default: pcc_serving
+  warehouse_id:
+    description: SQL warehouse (app warehouse tier + Genie)
+  lakebase_project:
+    description: Lakebase autoscale project
+    default: platform-command-center
+  app_name:
+    description: Databricks App name (prefixes jobs, sandbox objects, Genie title)
+    default: platform-command-center
+  monitored_workspace_ids:
+    description: Comma-separated workspace ids to monitor ("self" = the workspace this bundle deploys to). More are added in the app.
+    default: self
+  platform_admins:
+    description: OPTIONAL extra bootstrap admins (comma-separated). The deployer is always an admin; more are granted in the app.
+    default: ""
+  execution_mode:
+    description: sandbox_live (live only on ledger objects, dry-run elsewhere) | dry_run (never mutate)
+    default: sandbox_live
+  collect_cron:
+    description: Quartz cron of the reconciliation collect job
+    default: "0 15 */4 * * ?"
+  audit_cron:
+    description: Quartz cron of the near-real-time audit job
+    default: "0 */30 * * * ?"
+  schedule_pause_status:
+    description: UNPAUSED once the collectors are verified (the lead flips it at go-live)
+    default: PAUSED
+
+resources:
+  postgres_projects:
+    pcc_lakebase:
+      project_id: ${var.lakebase_project}
+      display_name: "Platform Command Center (cost, security & governance)"
+      pg_version: 17
+      default_endpoint_settings:
+        autoscaling_limit_min_cu: 0.5
+        autoscaling_limit_max_cu: 4
+        suspend_timeout_duration: 900s
+
+targets:
+  # Generic target: `databricks bundle deploy -t demo -p <profile> --var catalog=<catalog> --var warehouse_id=<id>`
+  # (or BUNDLE_VAR_catalog / BUNDLE_VAR_warehouse_id). Flip schedule_pause_status to UNPAUSED once the collectors run.
+  demo:
+    default: true
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/demo
+    variables:
+      schedule_pause_status: PAUSED

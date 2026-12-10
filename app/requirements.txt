@@ -1,0 +1,7 @@
+# Databricks Apps runtime: Python 3.11. Pinned so a redeploy never picks up an untested release.
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+databricks-sdk==0.173.0
+psycopg[binary]==3.2.13
+psycopg-pool==3.2.8
+pyyaml==6.0.3

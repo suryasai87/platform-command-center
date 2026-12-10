@@ -1,0 +1,272 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+/* ============================================================
+   Platform Command Center — design tokens (HSL triplets, no hsl() wrapper).
+   Re-skin the app from TWO variables: --brand-h / --brand-s (Databricks lava #FF3621 on deep navy).
+   Because the brand is red-orange, "destructive" is a distinct crimson and severities have their own tokens:
+   critical = crimson · high = orange · medium = amber · low = blue.
+   Data source: lakebase = green · warehouse = blue · synthetic = amber.
+   Cost basis: billed = teal · list = blue-grey · estimate = violet · allocated = magenta.
+   ============================================================ */
+:root,
+.dark {
+  --radius: 0.7rem;
+
+  --brand-h: 6;
+  --brand-s: 100%;
+
+  /* Dark (default) — deep navy */
+  --background: 212 58% 6%;
+  --foreground: 210 25% 97%;
+  --card: 212 46% 10%;
+  --card-foreground: 210 25% 97%;
+  --popover: 212 48% 9%;
+  --popover-foreground: 210 25% 97%;
+  --primary: var(--brand-h) var(--brand-s) 56%;
+  --primary-foreground: 0 0% 100%;
+  --primary-strong: var(--brand-h) var(--brand-s) 66%;
+  --secondary: 212 34% 15%;
+  --secondary-foreground: 210 20% 96%;
+  --muted: 212 32% 14%;
+  --muted-foreground: 212 18% 72%;
+  --accent: 212 34% 16%;
+  --accent-foreground: 210 25% 97%;
+  --border: 212 28% 19%;
+  --input: 212 28% 19%;
+  --ring: var(--brand-h) var(--brand-s) 62%;
+
+  --success: 145 63% 49%;
+  --success-foreground: 145 80% 8%;
+  --warning: 40 96% 56%;
+  --warning-foreground: 40 90% 8%;
+  --destructive: 349 86% 62%;
+  --destructive-foreground: 0 0% 100%;
+  --info: 212 92% 64%;
+  --info-foreground: 212 80% 8%;
+  --violet: 263 85% 72%;
+  --magenta: 322 78% 66%;
+
+  /* severities */
+  --sev-critical: 349 86% 62%;
+  --sev-high: 22 96% 58%;
+  --sev-medium: 40 96% 56%;
+  --sev-low: 212 92% 64%;
+
+  /* cost basis */
+  --basis-billed: 175 100% 39%;
+  --basis-list: 212 30% 70%;
+  --basis-estimate: 263 85% 72%;
+  --basis-allocated: 322 78% 66%;
+
+  /* Databricks brand accents */
+  --db-lava: 6 100% 56%;
+  --db-orange: 20 100% 60%;
+  --db-teal: 175 100% 39%;
+
+  --sidebar: 212 60% 7%;
+  --sidebar-foreground: 210 20% 88%;
+  --sidebar-border: 212 30% 15%;
+
+  --shadow-color: 212 70% 2%;
+  color-scheme: dark;
+}
+
+.light {
+  --background: 210 33% 97%;
+  --foreground: 212 45% 11%;
+  --card: 0 0% 100%;
+  --card-foreground: 212 45% 11%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 212 45% 11%;
+  --primary: var(--brand-h) 92% 48%;
+  --primary-foreground: 0 0% 100%;
+  --primary-strong: var(--brand-h) 85% 40%;
+  --secondary: 210 30% 92%;
+  --secondary-foreground: 212 45% 12%;
+  --muted: 210 26% 93%;
+  --muted-foreground: 212 16% 34%;
+  --accent: 210 30% 91%;
+  --accent-foreground: 212 45% 12%;
+  --border: 212 22% 84%;
+  --input: 212 22% 84%;
+  --ring: var(--brand-h) 85% 44%;
+
+  --success: 145 63% 30%;
+  --success-foreground: 0 0% 100%;
+  --warning: 34 92% 36%;
+  --warning-foreground: 0 0% 100%;
+  --destructive: 349 74% 44%;
+  --destructive-foreground: 0 0% 100%;
+  --info: 212 80% 42%;
+  --info-foreground: 0 0% 100%;
+  --violet: 263 64% 50%;
+  --magenta: 322 68% 42%;
+
+  --sev-critical: 349 74% 44%;
+  --sev-high: 20 90% 40%;
+  --sev-medium: 34 92% 36%;
+  --sev-low: 212 80% 42%;
+
+  --basis-billed: 175 100% 26%;
+  --basis-list: 212 24% 38%;
+  --basis-estimate: 263 64% 50%;
+  --basis-allocated: 322 68% 42%;
+
+  --db-teal: 175 100% 28%;
+
+  --sidebar: 210 36% 95%;
+  --sidebar-foreground: 212 34% 20%;
+  --sidebar-border: 212 22% 86%;
+
+  --shadow-color: 212 40% 40%;
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-primary-strong: hsl(var(--primary-strong));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+  --color-success: hsl(var(--success));
+  --color-success-foreground: hsl(var(--success-foreground));
+  --color-warning: hsl(var(--warning));
+  --color-warning-foreground: hsl(var(--warning-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-info: hsl(var(--info));
+  --color-info-foreground: hsl(var(--info-foreground));
+  --color-violet: hsl(var(--violet));
+  --color-magenta: hsl(var(--magenta));
+  --color-sev-critical: hsl(var(--sev-critical));
+  --color-sev-high: hsl(var(--sev-high));
+  --color-sev-medium: hsl(var(--sev-medium));
+  --color-sev-low: hsl(var(--sev-low));
+  --color-basis-billed: hsl(var(--basis-billed));
+  --color-basis-list: hsl(var(--basis-list));
+  --color-basis-estimate: hsl(var(--basis-estimate));
+  --color-basis-allocated: hsl(var(--basis-allocated));
+  --color-db-lava: hsl(var(--db-lava));
+  --color-db-orange: hsl(var(--db-orange));
+  --color-db-teal: hsl(var(--db-teal));
+  --color-sidebar: hsl(var(--sidebar));
+  --color-sidebar-foreground: hsl(var(--sidebar-foreground));
+  --color-sidebar-border: hsl(var(--sidebar-border));
+
+  --font-sans: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "DM Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+
+  /* Progressive UI type scale → utilities text-ui-2xs … text-ui-3xl */
+  --text-ui-2xs: var(--ui-2xs);
+  --text-ui-xs: var(--ui-xs);
+  --text-ui-sm: var(--ui-sm);
+  --text-ui-base: var(--ui-base);
+  --text-ui-md: var(--ui-md);
+  --text-ui-lg: var(--ui-lg);
+  --text-ui-xl: var(--ui-xl);
+  --text-ui-2xl: var(--ui-2xl);
+  --text-ui-3xl: var(--ui-3xl);
+}
+
+/* ---------- Progressive type scaling (base = laptop; bump together at 1280 / 1600 / 1920 / 2560) ---------- */
+:root {
+  --font-size: 14px;
+  --ui-2xs: 10px;
+  --ui-xs: 11px;
+  --ui-sm: 12px;
+  --ui-base: 13px;
+  --ui-md: 14px;
+  --ui-lg: 16px;
+  --ui-xl: 19px;
+  --ui-2xl: 24px;
+  --ui-3xl: 30px;
+}
+@media (min-width: 1280px) {
+  :root { --font-size: 14.5px; --ui-2xs: 10.5px; --ui-xs: 11.5px; --ui-sm: 12.5px; --ui-base: 13.5px; --ui-md: 14.5px; --ui-lg: 16.5px; --ui-xl: 20px; --ui-2xl: 25px; --ui-3xl: 32px; }
+}
+@media (min-width: 1600px) {
+  :root { --font-size: 15px; --ui-2xs: 11px; --ui-xs: 12px; --ui-sm: 13px; --ui-base: 14px; --ui-md: 15px; --ui-lg: 17px; --ui-xl: 21px; --ui-2xl: 27px; --ui-3xl: 34px; }
+}
+@media (min-width: 1920px) {
+  :root { --font-size: 16px; --ui-2xs: 11.5px; --ui-xs: 12.5px; --ui-sm: 13.5px; --ui-base: 15px; --ui-md: 16px; --ui-lg: 18px; --ui-xl: 22px; --ui-2xl: 29px; --ui-3xl: 37px; }
+}
+@media (min-width: 2560px) {
+  :root { --font-size: 18px; --ui-2xs: 13px; --ui-xs: 14px; --ui-sm: 15px; --ui-base: 17px; --ui-md: 18px; --ui-lg: 20px; --ui-xl: 25px; --ui-2xl: 33px; --ui-3xl: 42px; }
+}
+
+html { font-size: var(--font-size); }
+
+@layer base {
+  * { border-color: hsl(var(--border)); }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+}
+
+body {
+  margin: 0;
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+.app-ambient {
+  background:
+    radial-gradient(1100px 560px at 8% -10%, hsl(var(--primary) / 0.10), transparent 58%),
+    radial-gradient(900px 480px at 100% 0%, hsl(var(--db-teal) / 0.07), transparent 55%);
+}
+
+.glass {
+  background: linear-gradient(180deg, hsl(var(--card) / 0.92), hsl(var(--card) / 0.66));
+  border: 1px solid hsl(var(--border) / 0.95);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.light .glass { background: linear-gradient(180deg, hsl(var(--card)), hsl(var(--card) / 0.92)); box-shadow: 0 1px 2px hsl(var(--shadow-color) / 0.08); }
+
+.card-hover { transition: border-color 0.2s ease, box-shadow 0.2s ease; }
+.card-hover:hover { border-color: hsl(var(--primary) / 0.5); box-shadow: 0 8px 30px hsl(var(--primary) / 0.08); }
+
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: hsl(var(--border)); border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: hsl(var(--muted-foreground) / 0.5); background-clip: content-box; }
+
+:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+
+@keyframes dash-flow { to { stroke-dashoffset: -1000; } }
+@keyframes shimmer { 100% { transform: translateX(100%); } }
+@keyframes pulse-ring { 0% { transform: scale(0.8); opacity: 0.9; } 100% { transform: scale(2.2); opacity: 0; } }
+
+.skeleton { position: relative; overflow: hidden; background: hsl(var(--muted)); }
+.skeleton::after {
+  content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, hsl(var(--foreground) / 0.06), transparent);
+  animation: shimmer 1.4s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

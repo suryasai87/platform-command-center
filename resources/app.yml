@@ -1,0 +1,106 @@
+# =============================================================================
+# Databricks App — FastAPI + React monolith (app/app.py serves /api/* and the built UI in app/static)
+# (kept as app.yml.pending until the app source exists; scripts/deploy.sh renames it on first deploy)
+#
+# Every PCC_* setting the backend reads (app/backend/core/config.py) is set here from bundle variables and resource
+# references, so another workspace gets its own catalog, Lakebase project, warehouse, jobs and admins. The deployer
+# is always the first bootstrap admin; more roles are granted inside the app.
+#
+# App resources (granted to the app service principal on deploy):
+#   sql-warehouse        CAN_USE                 warehouse tier (gold), history diffs
+#   postgres             CAN_CONNECT_AND_CREATE  production branch: the SP creates + owns schema `pcc` on first start
+#                        and reads `pcc_serving` (grant_app gives SELECT + default privileges)
+#   setup-job            CAN_VIEW                Admin job status (never run from the app)
+#   collect-job / audit-job   CAN_MANAGE_RUN     Admin "run now"
+#   executor-job         CAN_MANAGE_RUN          break-glass executor for sandbox identity actions
+#   action-confirm-key   READ                    HMAC key of the one-use confirm tokens. The scope `${var.app_name}`
+#                        is created by scripts/deploy.sh BEFORE `bundle deploy` (a secret resource must exist when the
+#                        app is updated), so it is deliberately not a bundle `secret_scopes` resource.
+# Never list user_api_scopes (the app acts as its SP; deprecated scope names fail the deploy).
+# =============================================================================
+resources:
+  apps:
+    pcc_app:
+      name: ${var.app_name}
+      description: "Enterprise Databricks Cost, Security & Governance Command Center — who has access to what and why, every dollar spent, near-real-time alerts and approval-gated remediation"
+      source_code_path: ../app
+      compute_size: MEDIUM
+      config:
+        command: ["python", "app.py"]
+        env:
+          - name: PCC_APP_NAME
+            value: ${var.app_name}
+          - name: PCC_CATALOG
+            value: ${var.catalog}
+          - name: PCC_SCHEMA
+            value: ${var.schema}
+          - name: PCC_SANDBOX_SCHEMA
+            value: ${var.sandbox_schema}
+          - name: PCC_SERVING_SCHEMA
+            value: ${var.serving_schema}
+          - name: PCC_APP_SCHEMA
+            value: pcc
+          - name: PCC_WAREHOUSE_ID
+            value_from: sql-warehouse
+          - name: PCC_LAKEBASE_PROJECT
+            value: ${var.lakebase_project}
+          - name: PCC_LAKEBASE_BRANCH
+            value: production
+          - name: PCC_LAKEBASE_ENDPOINT
+            value: primary
+          - name: PCC_LAKEBASE_DATABASE
+            value: databricks_postgres
+          - name: PCC_PLATFORM_ADMINS
+            value: "${workspace.current_user.userName},${var.platform_admins}"
+          - name: PCC_EXECUTION_MODE
+            value: ${var.execution_mode}
+          - name: PCC_ALLOW_MUTATIONS
+            value: "true"
+          - name: PCC_SETUP_JOB_ID
+            value: ${resources.jobs.pcc_setup.id}
+          - name: PCC_COLLECT_JOB_ID
+            value: ${resources.jobs.pcc_collect.id}
+          - name: PCC_AUDIT_JOB_ID
+            value: ${resources.jobs.pcc_audit.id}
+          - name: PCC_EXECUTOR_JOB_ID
+            value: ${resources.jobs.pcc_executor.id}
+          - name: PCC_ACTION_CONFIRM_KEY
+            value_from: action-confirm-key
+      resources:
+        - name: sql-warehouse
+          description: Warehouse tier (gold tables), snapshot diffs, Genie result re-runs
+          sql_warehouse:
+            id: ${var.warehouse_id}
+            permission: CAN_USE
+        - name: postgres
+          description: Lakebase production branch — pcc_serving (collector output) + pcc (app store)
+          postgres:
+            branch: ${resources.postgres_projects.pcc_lakebase.name}/branches/production
+            database: ${resources.postgres_projects.pcc_lakebase.name}/branches/production/databases/databricks-postgres
+            permission: CAN_CONNECT_AND_CREATE
+        - name: setup-job
+          description: Setup job (Admin → status only; never run from the app)
+          job:
+            id: ${resources.jobs.pcc_setup.id}
+            permission: CAN_VIEW
+        - name: collect-job
+          description: Reconciliation collector (Admin → run now)
+          job:
+            id: ${resources.jobs.pcc_collect.id}
+            permission: CAN_MANAGE_RUN
+        - name: audit-job
+          description: Near-real-time audit collector (Admin → run now)
+          job:
+            id: ${resources.jobs.pcc_audit.id}
+            permission: CAN_MANAGE_RUN
+        - name: executor-job
+          description: Break-glass executor for sandbox identity actions
+          job:
+            id: ${resources.jobs.pcc_executor.id}
+            permission: CAN_MANAGE_RUN
+        - name: action-confirm-key
+          description: HMAC key for one-use remediation confirm tokens
+          secret:
+            scope: ${var.app_name}
+            key: action-confirm-key
+            permission: READ

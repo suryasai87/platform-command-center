@@ -1,0 +1,264 @@
+# =============================================================================
+# Jobs (serverless). Every script takes --root ${workspace.file_path} (bundle root) and the shared params below.
+#
+#   ${var.app_name}-setup     setup_uc → read_config → (collect_security ∥ collect_cost ∥ audit_events[backfill])
+#                             → (analyze_security ∥ analyze_cost) → load_serving → genie_space → grant_app
+#   ${var.app_name}-collect   read_config → collect_* → analyze_* → load_serving          (scheduled reconciliation)
+#   ${var.app_name}-audit     read_config → audit_events[incremental] ∥ cost_hourly → load_serving[subset]  (near-real-time)
+#   ${var.app_name}-executor  break-glass executor for sandbox identity actions (app-triggered only; contracts/actions.md)
+#
+# Environments: `spark` = serverless env 5 (Spark + the PREINSTALLED databricks-sdk 0.67) + psycopg[binary] — used by
+# every task that touches Spark and/or Lakebase (Lakebase host + OAuth credential via api_client.do on
+# /api/2.0/postgres/…, see src/collector/common/lakebase.py); `rest` = env 5 + databricks-sdk>=0.81 + psycopg for
+# tasks that need the newest SDK APIs and no Spark. Keep sdk>=0.81 (protobuf 7) out of the Spark environment.
+# Trigger with `databricks jobs run-now --idempotency-token …` (never `bundle run`, it can double-submit).
+# =============================================================================
+resources:
+  jobs:
+    pcc_setup:
+      name: ${var.app_name}-setup
+      description: "Install: schemas + row filter + live-remediation sandbox → full security & cost snapshot → findings/anomalies/forecast → Lakebase serving → Genie space → app grants"
+      max_concurrent_runs: 1
+      parameters:
+        - name: mode
+          default: install
+        - name: monitored_workspace_ids
+          default: ${var.monitored_workspace_ids}
+        - name: readers
+          default: ${workspace.current_user.userName}
+      environments: &envs
+        - environment_key: spark
+          spec:
+            environment_version: "5"
+            dependencies:
+              - pyyaml
+              - "psycopg[binary]==3.2.3"
+        - environment_key: rest
+          spec:
+            environment_version: "5"
+            dependencies:
+              - pyyaml
+              - "psycopg[binary]==3.2.3"
+              - "databricks-sdk>=0.81.0"
+      tasks:
+        - task_key: setup_uc
+          environment_key: spark
+          spark_python_task:
+            python_file: ../src/setup/setup_uc.py
+            parameters: [--root, "${workspace.file_path}", --catalog, "${var.catalog}", --schema, "${var.schema}",
+                         --sandbox-schema, "${var.sandbox_schema}", --serving-schema, "${var.serving_schema}",
+                         --project, "${var.lakebase_project}", --app-name, "${var.app_name}",
+                         --warehouse-id, "${var.warehouse_id}", --readers, "{{job.parameters.readers}}",
+                         --mode, "{{job.parameters.mode}}"]
+        - task_key: read_config
+          depends_on: [{task_key: setup_uc}]
+          environment_key: spark
+          spark_python_task:
+            python_file: ../src/collector/common/read_config.py
+            parameters: [--root, "${workspace.file_path}", --project, "${var.lakebase_project}",
+                         --monitored-workspace-ids, "{{job.parameters.monitored_workspace_ids}}"]
+        - task_key: collect_security
+          depends_on: [{task_key: read_config}]
+          environment_key: spark
+          spark_python_task:
+            python_file: ../src/collector/security/collect.py
+            parameters: [--root, "${workspace.file_path}", --catalog, "${var.catalog}", --schema, "${var.schema}",
+                         --sandbox-schema, "${var.sandbox_schema}", --app-name, "${var.app_name}",
+                         --workspaces, "{{tasks.read_config.values.monitored_workspace_ids}}",
+                         --broad-group-min, "500", --activity-window-days, "90", --dormant-days, "30",
+                         --acl-workers, "8"]
+        - task_key: audit_events
+          depends_on: [{task_key: read_config}]
+          environment_key: spark
+          spark_python_task:
+            python_file: ../src/collector/security/audit_events.py
+            parameters: [--root, "${workspace.file_path}", --catalog, "${var.catalog}", --schema, "${var.schema}",
+                         --sandbox-schema, "${var.sandbox_schema}",
+                         --workspaces, "{{tasks.read_config.values.monitored_workspace_ids}}", --mode, backfill]
+        - task_key: collect_cost
+          depends_on: [{task_key: read_config}]
+          environment_key: spark
+          spark_python_task:
+            python_file: ../src/collector/cost/collect.py
+            parameters: [--root, "${workspace.file_path}", --catalog, "${var.catalog}", --schema, "${var.schema}",
+                         --sandbox-schema, "${var.sandbox_schema}", --app-name, "${var.app_name}",
+                         --workspaces, "{{tasks.read_config.values.monitored_workspace_ids}}"]
+        - task_key: analyze_security
+          depends_on: [{task_key: collect_security}, {task_key: audit_events}]
+          environment_key: spark
+          spark_python_task:
+            python_file: ../src/collector/security/analyze.py
+            parameters: [--root, "${workspace.file_path}", --catalog, "${var.catalog}", --schema, "${var.schema}",
+                         --sandbox-schema, "${var.sandbox_schema}",
+                         --workspaces, "{{tasks.read_config.values.monitored_workspace_ids}}",
+                         --max-workspace-admins, "10", --dormant-days, "30", --broad-group-min, "500",
+                         --prod-catalog-regex, "(?i)prod", --activity-window-days, "90"]
+        - task_key: analyze_cost
+          depends_on: [{task_key: collect_cost}]
+          environment_key: spark
+          spark_python_task:
+            python_file: ../src/collector/cost/analyze.py
+            parameters: [--root, "${workspace.file_path}", --catalog, "${var.catalog}", --schema, "${var.schema}",
+                         --sandbox-schema, "${var.sandbox_schema}",
+                         --workspaces, "{{tasks.read_config.values.monitored_workspace_ids}}"]
+        - task_key: load_serving
+          depends_on: [{task_key: analyze_security}, {task_key: analyze_cost}]
+          environment_key: spark
+          spark_python_task:
+            python_file: ../src/collector/common/load_serving.py
+            parameters: [--root, "${workspace.file_path}", --catalog, "${var.catalog}", --schema, "${var.schema}",
+                         --serving-schema, "${var.serving_schema}", --project, "${var.lakebase_project}",
+                         --warehouse-id, "${var.warehouse_id}", --tables, all]
+        - task_key: genie_space
+          depends_on: [{task_key: load_serving}]
+          environment_key: rest
+          spark_python_task:
+            python_file: ../src/setup/genie_space.py
+            parameters: [--root, "${workspace.file_path}", --catalog, "${var.catalog}", --schema, "${var.schema}",
+                         --warehouse-id, "${var.warehouse_id}", --app-name, "${var.app_name}"]
+        - task_key: grant_app
+          depends_on: [{task_key: genie_space}]
+          environment_key: spark
+          spark_python_task:
+            python_file: ../src/setup/grant_app.py
+            parameters: [--root, "${workspace.file_path}", --catalog, "${var.catalog}", --schema, "${var.schema}",
+                         --sandbox-schema, "${var.sandbox_schema}", --serving-schema, "${var.serving_schema}",
+                         --project, "${var.lakebase_project}", --app-name, "${var.app_name}",
+                         --warehouse-id, "${var.warehouse_id}", --executor-job-id, "${resources.jobs.pcc_executor.id}",
+                         --mode, "{{job.parameters.mode}}"]
+
+    pcc_collect:
+      name: ${var.app_name}-collect
+      description: "Scheduled reconciliation: full security (identities, UC grants, workspace ACLs) + cost snapshot → findings, anomalies, forecast, recommendations → Lakebase"
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: ${var.collect_cron}
+        timezone_id: UTC
+        pause_status: ${var.schedule_pause_status}
+      parameters:
+        - name: monitored_workspace_ids
+          default: ${var.monitored_workspace_ids}
+      environments: *envs
+      tasks:
+        - task_key: read_config
+          environment_key: spark
+          spark_python_task:
+            python_file: ../src/collector/common/read_config.py
+            parameters: [--root, "${workspace.file_path}", --project, "${var.lakebase_project}",
+                         --monitored-workspace-ids, "{{job.parameters.monitored_workspace_ids}}"]
+        - task_key: collect_security
+          depends_on: [{task_key: read_config}]
+          environment_key: spark
+          spark_python_task:
+            python_file: ../src/collector/security/collect.py
+            parameters: [--root, "${workspace.file_path}", --catalog, "${var.catalog}", --schema, "${var.schema}",
+                         --sandbox-schema, "${var.sandbox_schema}", --app-name, "${var.app_name}",
+                         --workspaces, "{{tasks.read_config.values.monitored_workspace_ids}}",
+                         --broad-group-min, "500", --activity-window-days, "90", --dormant-days, "30",
+                         --acl-workers, "8"]
+        - task_key: collect_cost
+          depends_on: [{task_key: read_config}]
+          environment_key: spark
+          spark_python_task:
+            python_file: ../src/collector/cost/collect.py
+            parameters: [--root, "${workspace.file_path}", --catalog, "${var.catalog}", --schema, "${var.schema}",
+                         --sandbox-schema, "${var.sandbox_schema}", --app-name, "${var.app_name}",
+                         --workspaces, "{{tasks.read_config.values.monitored_workspace_ids}}"]
+        - task_key: analyze_security
+          depends_on: [{task_key: collect_security}]
+          environment_key: spark
+          spark_python_task:
+            python_file: ../src/collector/security/analyze.py
+            parameters: [--root, "${workspace.file_path}", --catalog, "${var.catalog}", --schema, "${var.schema}",
+                         --sandbox-schema, "${var.sandbox_schema}",
+                         --workspaces, "{{tasks.read_config.values.monitored_workspace_ids}}",
+                         --max-workspace-admins, "10", --dormant-days, "30", --broad-group-min, "500",
+                         --prod-catalog-regex, "(?i)prod", --activity-window-days, "90"]
+        - task_key: analyze_cost
+          depends_on: [{task_key: collect_cost}]
+          environment_key: spark
+          spark_python_task:
+            python_file: ../src/collector/cost/analyze.py
+            parameters: [--root, "${workspace.file_path}", --catalog, "${var.catalog}", --schema, "${var.schema}",
+                         --sandbox-schema, "${var.sandbox_schema}",
+                         --workspaces, "{{tasks.read_config.values.monitored_workspace_ids}}"]
+        - task_key: load_serving
+          depends_on: [{task_key: analyze_security}, {task_key: analyze_cost}]
+          environment_key: spark
+          spark_python_task:
+            python_file: ../src/collector/common/load_serving.py
+            parameters: [--root, "${workspace.file_path}", --catalog, "${var.catalog}", --schema, "${var.schema}",
+                         --serving-schema, "${var.serving_schema}", --project, "${var.lakebase_project}",
+                         --warehouse-id, "${var.warehouse_id}", --tables, all]
+
+    pcc_audit:
+      name: ${var.app_name}-audit
+      description: "Near-real-time: privilege + provisioning events from system.access.audit since the watermark, last-72h hourly spend → Lakebase (the app turns them into alerts)"
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: ${var.audit_cron}
+        timezone_id: UTC
+        pause_status: ${var.schedule_pause_status}
+      parameters:
+        - name: monitored_workspace_ids
+          default: ${var.monitored_workspace_ids}
+      environments: *envs
+      tasks:
+        - task_key: read_config
+          environment_key: spark
+          spark_python_task:
+            python_file: ../src/collector/common/read_config.py
+            parameters: [--root, "${workspace.file_path}", --project, "${var.lakebase_project}",
+                         --monitored-workspace-ids, "{{job.parameters.monitored_workspace_ids}}"]
+        - task_key: audit_events
+          depends_on: [{task_key: read_config}]
+          environment_key: spark
+          spark_python_task:
+            python_file: ../src/collector/security/audit_events.py
+            parameters: [--root, "${workspace.file_path}", --catalog, "${var.catalog}", --schema, "${var.schema}",
+                         --sandbox-schema, "${var.sandbox_schema}",
+                         --workspaces, "{{tasks.read_config.values.monitored_workspace_ids}}", --mode, incremental]
+        - task_key: cost_hourly
+          depends_on: [{task_key: read_config}]
+          environment_key: spark
+          spark_python_task:
+            python_file: ../src/collector/cost/hourly.py
+            parameters: [--root, "${workspace.file_path}", --catalog, "${var.catalog}", --schema, "${var.schema}",
+                         --workspaces, "{{tasks.read_config.values.monitored_workspace_ids}}"]
+        - task_key: load_serving
+          depends_on: [{task_key: audit_events}, {task_key: cost_hourly}]
+          environment_key: spark
+          spark_python_task:
+            python_file: ../src/collector/common/load_serving.py
+            parameters: [--root, "${workspace.file_path}", --catalog, "${var.catalog}", --schema, "${var.schema}",
+                         --serving-schema, "${var.serving_schema}", --project, "${var.lakebase_project}",
+                         --warehouse-id, "${var.warehouse_id}",
+                         --tables, "privilege_events,provisioning_events,cost_hourly,collector_runs"]
+
+    pcc_executor:
+      name: ${var.app_name}-executor
+      description: "Break-glass executor (runs as the deployer): sandbox identity actions only, after the app verified approval + a signed one-use token. Triggered by the app; never scheduled."
+      # The notebook re-verifies the token (secret ${var.app_name}/action-confirm-key), the request + approvals + consumed
+      # token in Lakebase (app schema `pcc`, read via role pcc_collector_reader) and re-plans against the sandbox ledger
+      # with the SAME backend.remediation code (bundle files/app) before any SCIM call; it returns JSON via
+      # dbutils.notebook.exit and never writes Lakebase (the app records the result from runs/get-output).
+      max_concurrent_runs: 5
+      parameters:
+        - name: request_id
+          default: ""
+        - name: token
+          default: ""
+      tasks:
+        - task_key: execute
+          notebook_task:
+            notebook_path: ../src/executor/executor.py
+            base_parameters:
+              request_id: "{{job.parameters.request_id}}"
+              token: "{{job.parameters.token}}"
+              catalog: ${var.catalog}
+              sandbox_schema: ${var.sandbox_schema}
+              serving_schema: ${var.serving_schema}
+              app_schema: pcc
+              project: ${var.lakebase_project}
+              app_name: ${var.app_name}
+              secret_scope: ${var.app_name}
